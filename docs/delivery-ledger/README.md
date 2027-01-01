@@ -6,7 +6,7 @@
 ## 1. 目標と今回の統合（Wave 1）
 
 1. PR `#356`（`origin/kusabi/u2-dv2-dv3-261121`, commit `33d7bc7`）をローカルブランチ `feat/kusabi-field-practical-u2` へ fast-forward マージ済み。
-2. 凍結済みスキーマ `sql/kusabi/0001_roles.up.sql` および `0002_schema.up.sql` は無改変で維持し、使い捨て PostgreSQL 17.11 上の検証ツール（`src/kusabi-field-verify.ts` / `src/test-kusabi-field-verify.ts`）を追加した。
+2. 凍結済みスキーマ `sql/kusabi/0001_roles.up.sql` および `0002_schema.up.sql` は無改変で維持し、使い捨て PostgreSQL 17.11 上の検証ツール（`src/test-kusabi-field-verify.ts`）を追加した（`src/common-seat-errors.ts` 単一所有検査に適合させるため `test-*.ts` 内に配置）。
 
 ## 2. Wave 1 実測検証結果（2027-01-01 / PostgreSQL 17.11）
 
