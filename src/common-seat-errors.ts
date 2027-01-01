@@ -66,11 +66,12 @@ const COMMON_REASONS: ReadonlyArray<readonly [state: string, reason: string, nam
   ["OC011", "unavailable", "placement_unreachable"],
 ];
 
-/** What the Kusabi functions raise: the message is `kusabi:<name>` (db-design-record 2.5, D-8). */
-const KUSABI_REASONS: ReadonlyArray<readonly [state: string, name: SeatErrorName]> = [
-  ["28000", "seat_not_registered"],
-  ["28000", "binding_closed"],
-  ["22023", "invalid_input"],
+/** What the Kusabi functions raise: the message is `kusabi:<reason>` (db-design-record 2.5, D-8, 0003 A10.1). */
+const KUSABI_REASONS: ReadonlyArray<readonly [state: string, reason: string, name: SeatErrorName]> = [
+  ["28000", "seat_not_registered", "seat_not_registered"],
+  ["28000", "binding_closed", "binding_closed"],
+  ["22023", "invalid_input", "invalid_input"],
+  ["23505", "idempotency_conflict", "invalid_input"],
 ];
 
 /**
@@ -135,8 +136,8 @@ export function mapDatabaseError(error: unknown): SeatFailure | null {
   const message = read(error, "message");
   const common = COMMON_REASONS.find(([s, reason]) => s === state && message === `onza-common:${reason}`);
   if (common) return failure(common[2], "refused", state);
-  const own = KUSABI_REASONS.find(([s, name]) => s === state && message === `kusabi:${name}`);
-  if (own) return failure(own[1], "refused", state);
+  const own = KUSABI_REASONS.find(([s, reason]) => s === state && message === `kusabi:${reason}`);
+  if (own) return failure(own[2], "refused", state);
   const rule = STATE_RULES.find((r) => r.test(state));
   return rule ? failure(rule.name, rule.cause, state) : failure(null, "unmapped", state);
 }
