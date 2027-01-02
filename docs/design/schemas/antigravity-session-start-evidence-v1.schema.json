@@ -54,7 +54,7 @@
       "required": ["pack_ref", "schema_ref", "token_budget", "confidence", "missing_context", "source_refs", "policy_version"],
       "properties": {
         "pack_ref": { "type": ["string", "null"] },
-        "schema_ref": { "enum": ["wasurezu-recovery-pack/v1", null] },
+        "schema_ref": { "enum": ["wasurezu-recovery-pack/v1", "kusabi-common-seat-memory/v1", null] },
         "token_budget": { "anyOf": [{ "type": "integer", "minimum": 500, "maximum": 1800 }, { "type": "null" }] },
         "confidence": { "enum": ["high", "medium", "low", null] },
         "missing_context": { "type": "array", "items": { "type": "string" } },

@@ -206,9 +206,9 @@ async function beforeDeadline(read: Promise<RecoverDecisionsResult>, ms: number)
 }
 
 /**
- * The recovery of a seat's decisions for Claude Code and Codex. Null means the standalone form: the caller keeps its
- * own path. In the common form it always returns a content (BR4.2); no quality log is written, so the log reference
- * is null and the host's own "evidence logging is unavailable" notice follows (S5: nothing is claimed as recorded).
+ * The recovery of a seat's decisions for Claude Code, Codex and Antigravity. Null means the standalone form: the caller
+ * keeps its own path. In the common form it always returns a content (BR4.2); no quality log is written, so the log
+ * reference is null and the host's own "evidence logging is unavailable" notice follows (S5: nothing is claimed as recorded).
  */
 export async function loadCommonRecovery(
   binding: StartBinding,
@@ -233,9 +233,9 @@ export async function loadCommonRecovery(
 }
 
 /**
- * Gemini and Antigravity (D5): in the common form their start-up reads nothing from the database in this unit, so the
- * recovery is empty and says `not_yet_available`; the standalone form is unchanged (null). The text carries the failure
- * name as the reason and no `memory_status`, because no value of the closed set means "this host has no read yet".
+ * Gemini (D5): in the common form its start-up reads nothing from the database in this unit, so the recovery is empty
+ * and says `not_yet_available`; the standalone form is unchanged (null). The text carries the failure name as the
+ * reason and no `memory_status`, because no value of the closed set means "this host has no read yet".
  */
 export function commonNotYetAvailable(
   binding: StartBinding,

@@ -1,7 +1,7 @@
 # 進行の管理表（Kusabi / `watchout/agent-memory`）
 
 > 新体制: **Suite Field-Completion Regime v2**（`suite_practical_master_plan.md` 準拠）
-> 最後に直した日: 2027-01-01 ／ ブランチ: `feat/kusabi-field-practical-u2`
+> 最後に直した日: 2027-01-02 ／ ブランチ: `feat/kusabi-w4-antigravity-common-recovery`（ベース: `origin/main` `168aa54`）
 
 ## 1. 目標と今回の統合（Wave 1）
 
@@ -31,3 +31,16 @@
 ```sh
 cd /Users/yuji/Developer/agent-memory && npm run build && launchctl kickstart -k gui/$(id -u)/com.watchout.wasurezu.raw-capture
 ```
+
+## 5. Wave 4 Antigravity 共通基盤復旧対応（`W4-KUSABI-ANTIGRAVITY-COMMON` / 2027-01-02）
+
+- **`AGENT_MEMORY_MODE=common` の `not_yet_available` 解消 (`src/antigravity-session-start.ts`, `src/common-recovery.ts`)**:
+  - `loadAntigravityHookDataFromStore` が `commonForm(env) !== "standalone"` のとき、`invocationNum === 0`（`pre-invocation` 初回）で `loadCommonRecovery(binding, deps)` を呼び、`kusabi.recover_decisions` から現在席の active decisions を回収するよう変更（standalone 時は従来どおり `resolveSessionStartStore()` を維持）。
+  - `invocationNum > 0` および `post-invocation` は空返却で共通 DB クエリ・ローカルストア参照を行わない（`followup_db_calls_delta: 0`）。
+  - `common-recovery.ts` の JSDoc を更新（Gemini のみ D5 凍結のため `commonNotYetAvailable` を維持）。
+- **Antigravity `PreInvocation` `injectSteps` 準拠 (`src/antigravity-session-start.ts`, `docs/design/schemas/antigravity-session-start-evidence-v1.schema.json`)**:
+  - 非推奨の `{ ephemeralMessage }` を廃止し、厳格 `PreInvocationHookResult` 準拠の `{ injectSteps: [{ systemMessage: { systemMessage } }], terminationBehavior: "" }`（空／fail-open 時 `{ injectSteps: [], terminationBehavior: "" }`）へ更新。
+  - `antigravity-session-start-evidence-v1.schema.json` の `recovery_pack.schema_ref` に `"kusabi-common-seat-memory/v1"` を追加。
+- **契約＆使い捨て PostgreSQL 17.11 検証**:
+  - `npx tsc --noEmit` / `npm run build` / `src/test.ts` (**1832 passed, 0 failed**) / `npm run test:antigravity-hook` / `npm run test:common-seat`（全 7 スイート: 5+19+12+18+15+14+9 PASS）/ `test:codex-hook` / `test:claude-hook` / `test:gemini-hook` / `test:gemini-conversation-ingest` / `test:automatic-receive` / `test:kusabi-content-addressed-runtime-release` / `test:kusabi-direct-fleet-rollout` / `anti-regression-am027.ts` / Gate 0 全 PASS。
+  - `npx tsx src/test-antigravity-common-recovery-pg.ts`（PostgreSQL 17.11: `first_invocation_injected: true`, `followup_db_calls_delta: 0`, `unregistered_seat_status: "not_registered"`, `stopped_db_status: "unreachable"`, クラスタ停止・削除済み）・`npm run test:common-seat-pg`（**18 checks passed**, write p95 4.1 ms / read p95 7.4 ms）。
