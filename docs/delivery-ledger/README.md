@@ -1,7 +1,7 @@
 # 進行の管理表（Kusabi / `watchout/agent-memory`）
 
 > 新体制: **Suite Field-Completion Regime v2**（`suite_practical_master_plan.md` 準拠）
-> 最後に直した日: 2027-01-01 ／ ブランチ: `feat/kusabi-field-practical-u2`
+> 最後に直した日: 2027-01-01 ／ ブランチ: `feat/kusabi-w2-scope-handoff`（base: `feat/kusabi-field-practical-u2`）
 
 ## 1. 目標と今回の統合（Wave 1）
 
@@ -24,7 +24,13 @@
 - **Stage I 運用形**: 席をまたぐ引き継ぎ送信は **AUN `send_exchange`** が担い、各席の再起動・セッション復旧は **Kusabi `recover_decisions`** が担う。
 - **Wave 2 設計項目**: 同一 `scope_id` 内の別席どうしで共有する引き継ぎ決定テーブル／関数が必要になった場合は、`db-standard.md` Part B（B1/B3）形式で新規 migration 案（`0003`）を作成し独立監査を通す。
 
-## 4. Owner 手動対応（Issue `#330` `launchd` クラッシュループ復旧）
+## 4. Wave 2 設計・試作（`W2-KUSABI-SCOPE-DESIGN` / 2027-01-01）
+
+- **設計記録**: [scope-handoff-decisions-db-design.md](../design/scope-handoff-decisions-db-design.md)（`db-standard.md` v0.10 Part B 準拠: B1 表 1〜3・B3 §0〜§8・`deviation_ledger` D-1〜D-3、A2.4 指紋短縮名 `fk_handoff_decision_tag_45f077f3c0` / `unique_handoff_decision_tag_3965fb3278`、A10.1 冪等キー + `request_digest`、B7 #2 `FOR UPDATE` 行ロック）
+- **可逆 `0003` migration 試作**: `sql/kusabi/0003_scope_handoff.up.sql` / `sql/kusabi/0003_scope_handoff.down.sql`（`0001`/`0002` 無改変）
+- **使い捨て PostgreSQL 17.11 検証（`src/test-kusabi-scope-handoff-pg.ts`）**: `up -> down -> up` 往復・途中失敗ロールバック・席間可視分離・異 `scope_id` 遮断・A10.1 再送/衝突(`23505`)・同時受領レース(`FOR UPDATE`)・CHECK/trigger 負例 PASS、10,000 行 `EXPLAIN (ANALYZE, BUFFERS)` **1.422 ms**（上限 100 ms）。
+
+## 5. Owner 手動対応（Issue `#330` `launchd` クラッシュループ復旧）
 
 ソースコード（`src/*.ts`、テスト除外）から `.recordRawEvent(` は既に **0 件**。ホスト上の `com.watchout.wasurezu.raw-capture` は古い `dist/` を起動しているため、PR 統合後に Owner の手で以下を 1 回実行する（保護対象のためエージェント未実行）:
 
