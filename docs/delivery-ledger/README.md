@@ -1,7 +1,7 @@
 # 進行の管理表（Kusabi / `watchout/agent-memory`）
 
 > 新体制: **Suite Field-Completion Regime v2**（`suite_practical_master_plan.md` 準拠）
-> 最後に直した日: 2027-01-01 ／ ブランチ: `feat/kusabi-w2-scope-handoff`（base: `feat/kusabi-field-practical-u2`）
+> 最後に直した日: 2027-01-02 ／ ブランチ: `feat/kusabi-w3-handoff-store`（積み上げ元: `feat/kusabi-w2-scope-handoff`）
 
 ## 1. 目標と今回の統合（Wave 1）
 
@@ -30,7 +30,14 @@
 - **可逆 `0003` migration 試作**: `sql/kusabi/0003_scope_handoff.up.sql` / `sql/kusabi/0003_scope_handoff.down.sql`（`0001`/`0002` 無改変）
 - **使い捨て PostgreSQL 17.11 検証（`src/test-kusabi-scope-handoff-pg.ts`）**: `up -> down -> up` 往復・途中失敗ロールバック・席間可視分離・異 `scope_id` 遮断・A10.1 再送/衝突(`23505`)・同時受領レース(`FOR UPDATE`)・CHECK/trigger 負例 PASS、10,000 行 `EXPLAIN (ANALYZE, BUFFERS)` **1.422 ms**（上限 100 ms）。
 
-## 5. Owner 手動対応（Issue `#330` `launchd` クラッシュループ復旧）
+## 5. Wave 3 TypeScript Store 層（`W3-KUSABI-HANDOFF-STORE` / 2027-01-02）
+
+- **Store 実装 (`src/kusabi-handoff-store.ts`, `src/common-seat-store.ts`, `src/common-seat-errors.ts`)**:
+  - `createKusabiHandoffStore`（`publishHandoffDecision` / `listScopeHandoffDecisions` / `ackHandoffDecision`）を追加。`common-seat-store.ts` の `runCommonSeatCall` を共有再利用し、`23505`（`kusabi:idempotency_conflict`）を単一エラー定義表 `common-seat-errors.ts` へ統合（S3/S7）。
+- **契約・使い捨て PostgreSQL 17.11 検証 (`src/test-kusabi-handoff-store-pg.ts`)**:
+  - 偽 SQL 窓（入力検証、S7 `response_lost` 無再送、`bad_response`、`23505` 衝突）＋ 実 PG17 `0003` 上での `publish` / A10.1 冪等再送・衝突 / 宛先席＆スコープ可視分離 / 並列 `ackHandoffDecision` 競合を全 PASS（クラスタ停止・削除済み）。
+
+## 6. Owner 手動対応（Issue `#330` `launchd` クラッシュループ復旧）
 
 ソースコード（`src/*.ts`、テスト除外）から `.recordRawEvent(` は既に **0 件**。ホスト上の `com.watchout.wasurezu.raw-capture` は古い `dist/` を起動しているため、PR 統合後に Owner の手で以下を 1 回実行する（保護対象のためエージェント未実行）:
 

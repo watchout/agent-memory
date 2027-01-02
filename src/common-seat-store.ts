@@ -122,14 +122,14 @@ const LOG_SQL = "SELECT kusabi.log_decision($1::json, $2::text, $3::json, $4::uu
 const GET_SQL = "SELECT kusabi.get_decisions($1::json, $2::text, $3::json, $4::text, $5::text[], $6::int) AS result";
 const RECOVER_SQL = "SELECT kusabi.recover_decisions($1::json, $2::text, $3::json, $4::int) AS result";
 
-interface CallSpec<T> {
+export interface CallSpec<T> {
   readonly sql: string;
   readonly limitMs: (limits: CommonLimits) => number;
   readonly write: boolean;
   readonly values: (verify: VerifyArguments) => unknown[];
   readonly parse: (result: unknown) => T | null;
 }
-type Outcome<T> = { ok: true; value: T } | SeatFailure;
+export type CallOutcome<T> = { ok: true; value: T } | SeatFailure;
 
 const lost = (code: string | undefined): SeatFailure => failure("placement_unreachable", "response_lost", code, RESPONSE_LOST_NOTE);
 
@@ -144,7 +144,7 @@ function classify(error: unknown, sent: boolean, write: boolean): SeatFailure {
   return write ? lost(code) : failure("placement_unreachable", "response_lost", code);
 }
 
-async function call<T>(options: CommonSeatStoreOptions, spec: CallSpec<T>): Promise<Outcome<T>> {
+export async function runCommonSeatCall<T>(options: CommonSeatStoreOptions, spec: CallSpec<T>): Promise<CallOutcome<T>> {
   const limits = options.limits ?? COMMON_LIMITS;
   const connecting = (async () => options.client.connect(limits.connectMs))();
   let connection: SqlConnection;
@@ -184,7 +184,7 @@ async function call<T>(options: CommonSeatStoreOptions, spec: CallSpec<T>): Prom
 }
 
 const invalid = (): SeatFailure => failure("invalid_input", "input");
-const parseWith = <S extends z.ZodType>(schema: S) => (result: unknown): z.infer<S> | null => {
+export const parseWith = <S extends z.ZodType>(schema: S) => (result: unknown): z.infer<S> | null => {
   const parsed = schema.safeParse(result);
   return parsed.success ? parsed.data : null;
 };
@@ -196,7 +196,7 @@ export function createCommonSeatStore(options: CommonSeatStoreOptions): CommonSe
       if (!parsed.success) return invalid();
       const input = parsed.data;
       const parseLog = parseWith(logResult);
-      const outcome = await call(options, {
+      const outcome = await runCommonSeatCall(options, {
         sql: LOG_SQL,
         limitMs: (limits) => limits.toolMs,
         write: true,
@@ -216,7 +216,7 @@ export function createCommonSeatStore(options: CommonSeatStoreOptions): CommonSe
       const parsed = getInput.safeParse(raw);
       if (!parsed.success) return invalid();
       const input = parsed.data;
-      const outcome = await call(options, {
+      const outcome = await runCommonSeatCall(options, {
         sql: GET_SQL,
         limitMs: (limits) => limits.readMs,
         write: false,
@@ -229,7 +229,7 @@ export function createCommonSeatStore(options: CommonSeatStoreOptions): CommonSe
     async recoverDecisions(raw) {
       const parsed = recoverInput.safeParse(raw);
       if (!parsed.success) return invalid();
-      const outcome = await call(options, {
+      const outcome = await runCommonSeatCall(options, {
         sql: RECOVER_SQL,
         limitMs: (limits) => limits.readMs,
         write: false,
