@@ -13,7 +13,8 @@ import {
   type CodexStoreBindingEvidence,
   type RecoveryOutputWithMetrics,
 } from "./codex-session-start.js";
-import { commonNotYetAvailable } from "./common-recovery.js";
+import { commonForm } from "./common-placement.js";
+import { loadCommonRecovery, type RecoveryDeps } from "./common-recovery.js";
 import { emitKusabiSessionStartRuntimeEvent } from "./kusabi-runtime-event-emitter.js";
 import { redactText } from "./redact.js";
 import { receiveCurrentSessionTranscript, type SessionStartAutoReceiveResult } from "./session-start-auto-receive.js";
@@ -52,8 +53,16 @@ export interface AntigravityHookInput {
   initialNumSteps: number;
 }
 
+export interface AntigravitySystemMessageStep {
+  systemMessage: {
+    systemMessage: string;
+    metadata?: Record<string, unknown>;
+  };
+}
+
 export interface AntigravityHookOutput {
-  injectSteps: Array<{ ephemeralMessage: string }>;
+  injectSteps: AntigravitySystemMessageStep[];
+  terminationBehavior: "";
 }
 
 export type AntigravityDegradedReason =
@@ -210,13 +219,21 @@ export async function loadAntigravityHookDataFromStore(
   binding: AntigravitySessionStartBinding,
   input: AntigravityHookInput,
   event: AntigravityHookEvent,
+  deps: RecoveryDeps = {},
 ): Promise<LoadedAntigravityHookData> {
-  const common = commonNotYetAvailable(binding);
-  if (common) {
-    const first = event === "pre-invocation" && input.invocationNum === 0;
-    return first
-      ? { auto_receive: common.auto_receive, recovery: common.recovery, recovery_pack: common.recovery_pack, recovery_quality_log_ref: null }
-      : { auto_receive: common.auto_receive, recovery_quality_log_ref: null };
+  const first = event === "pre-invocation" && input.invocationNum === 0;
+  const env = deps.env ?? process.env;
+  if (commonForm(env) !== "standalone") {
+    if (!first) return { auto_receive: skippedAutoReceive(), recovery_quality_log_ref: null };
+    const common = await loadCommonRecovery(binding, deps);
+    return {
+      auto_receive: skippedAutoReceive(),
+      ...(common ? {
+        recovery: common.recovery,
+        recovery_pack: common.recovery_pack,
+        recovery_quality_log_ref: common.recovery_quality_log_ref,
+      } : { recovery_quality_log_ref: null }),
+    };
   }
   const { binding: storeBinding, resolution } = resolveSessionStartStore();
   const store = await openResolvedStore(resolution, { skipPostgresMigrations: true });
@@ -297,7 +314,10 @@ export async function runAntigravityHook(
     if (firstPre && (!recovery || !loaded.recovery_pack)) throw new AntigravityHookError("RECOVERY_UNAVAILABLE");
     const evidenceMissing = firstPre && loaded.recovery_quality_log_ref === null;
     return {
-      output: { injectSteps: firstPre && recovery ? [{ ephemeralMessage: recovery.text }] : [] },
+      output: {
+        injectSteps: firstPre && recovery ? [{ systemMessage: { systemMessage: recovery.text } }] : [],
+        terminationBehavior: "",
+      },
       evidence: buildEvidence({
         binding, input, event, verified, startedAt, completedAt: now(), loaded,
         outcome: evidenceMissing ? "degraded" : "full",
@@ -307,7 +327,7 @@ export async function runAntigravityHook(
     };
   } catch (error) {
     return {
-      output: { injectSteps: [] },
+      output: { injectSteps: [], terminationBehavior: "" },
       evidence: buildEvidence({
         binding, input, event, verified, startedAt, completedAt: now(),
         outcome: "degraded", reason: error instanceof AntigravityHookError ? error.reason : "RECOVERY_UNAVAILABLE",
@@ -424,7 +444,7 @@ async function main(): Promise<void> {
     raw = Buffer.concat(chunks).toString("utf8");
   } catch (error) {
     process.stderr.write(`[antigravity-session-start] ${redactText(String(error)).text}\n`);
-    process.stdout.write('{"injectSteps":[]}\n');
+    process.stdout.write('{"injectSteps":[],"terminationBehavior":""}\n');
     return;
   }
   const result = await runAntigravityHook(raw, parsed.binding, parsed.event);
@@ -475,6 +495,6 @@ try { invoked = process.argv[1] ? realpathSync(resolve(process.argv[1])) : ""; }
 if (invoked === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     process.stderr.write(`[antigravity-session-start] ${redactText(String(error)).text}\n`);
-    process.stdout.write('{"injectSteps":[]}\n');
+    process.stdout.write('{"injectSteps":[],"terminationBehavior":""}\n');
   });
 }

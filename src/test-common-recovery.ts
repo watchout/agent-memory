@@ -3,7 +3,8 @@
  * (u1-seat-memory-skeleton, PR-2, Step 11; BR3.4, BR4.1-BR4.3, BR5.2, D5, S5): only this seat's active decisions, as
  * data, with the author seat and the time; every failure and the startup deadline give a content with a status of the
  * closed set and a reason, never a success and never a statement that the seat has no decision; Gemini and Antigravity
- * give an empty recovery and `not_yet_available`; the standalone form is unchanged (null). The window is a fake.
+ * recovery and `not_yet_available`; Antigravity recovers from common memory at `invocationNum === 0`; the standalone form
+ * is unchanged (null). The window is a fake.
  * The statuses are the entities.md set (arc's reading, decision 95 delegation: iyasaka-arc#49 comment 6998767665):
  * `binding_closed` is `not_registered` and the plan's `timed_out` is `skipped_deadline`.
  */
@@ -265,37 +266,65 @@ cases.push(["the standalone form is unchanged: no mode and 'standalone' give nul
   }
 }]);
 
-cases.push(["Gemini and Antigravity in the common form give an empty recovery and not_yet_available, with no memory_status; invalid mode keeps its reason", async () => {
-  const text = (value: string): void => {
+cases.push(["Gemini in the common form gives an empty recovery and not_yet_available, while Antigravity recovers from the common form at invocationNum=0 and skips later invocations without opening a local store", async () => {
+  const notYetText = (value: string): void => {
     assert.ok(value.includes("reason: not_yet_available (input)") && !value.includes("memory_status") && !value.includes("DATA BEGIN"), value);
     assert.ok(value.includes("No decision was recovered."));
   };
   const common = commonNotYetAvailable({ max_tokens: 1_800 }, COMMON_ENV);
   assert.ok(common);
-  text(common.recovery.text);
+  notYetText(common.recovery.text);
   assert.deepEqual(common.auto_receive, { status: "skipped", reason: "transcript_unavailable", events_saved: 0, events_duplicate: 0 });
   assert.equal(common.recovery_pack.confidence, "low");
   assert.ok(commonNotYetAvailable({ max_tokens: 1_800 }, { AGENT_MEMORY_MODE: "bogus" })?.recovery.text.includes("reason: invalid_input"));
-  const before = snapshotTree(ISOLATED_HOME);
-  const saved = process.env.AGENT_MEMORY_MODE;
-  process.env.AGENT_MEMORY_MODE = "common";
+
+  const scratch = scratchFolder();
   try {
-    const gemini = await loadGeminiRecoveryFromStore(binding, { session_id: "s", cwd: ISOLATED_HOME } as never);
-    text(gemini.recovery.text);
-    assert.equal(gemini.recovery_quality_log_ref, null);
-    const input = { invocationNum: 0 } as never;
-    const first = await loadAntigravityHookDataFromStore(binding, input, "pre-invocation");
-    text(first.recovery?.text ?? "");
-    assert.ok(first.recovery_pack && first.auto_receive.status === "skipped" && first.recovery_quality_log_ref === null);
-    const later = await loadAntigravityHookDataFromStore(binding, { invocationNum: 3 } as never, "pre-invocation");
-    assert.equal(later.recovery, undefined);
-    const post = await loadAntigravityHookDataFromStore(binding, input, "post-invocation");
-    assert.equal(post.recovery, undefined);
+    const db = new FakeDb();
+    await put(db, SEAT_A, ["Antigravity common decision"]);
+    const configPath = writeConfig(scratch.dir, settingFor(SEAT_A));
+    const deps = { ...entryDeps(db, configPath, "7"), env: COMMON_ENV };
+    const before = snapshotTree(ISOLATED_HOME);
+    const saved = process.env.AGENT_MEMORY_MODE;
+    process.env.AGENT_MEMORY_MODE = "common";
+    try {
+      const gemini = await loadGeminiRecoveryFromStore(binding, { session_id: "s", cwd: ISOLATED_HOME } as never);
+      notYetText(gemini.recovery.text);
+      assert.equal(gemini.recovery_quality_log_ref, null);
+
+      const input = { invocationNum: 0 } as never;
+      const first = await loadAntigravityHookDataFromStore(binding, input, "pre-invocation", deps);
+      const firstText = first.recovery?.text ?? "";
+      assert.ok(firstText.includes("memory_status: ok"), firstText);
+      assert.ok(firstText.includes("Antigravity common decision"), firstText);
+      assert.ok(!firstText.includes("not_yet_available"), firstText);
+      assert.ok(first.recovery_pack && first.auto_receive.status === "skipped" && first.recovery_quality_log_ref === null);
+
+      const callsAfterFirst = db.statements.length;
+      const later = await loadAntigravityHookDataFromStore(binding, { invocationNum: 3 } as never, "pre-invocation", deps);
+      assert.equal(later.recovery, undefined);
+      assert.equal(later.auto_receive.status, "skipped");
+      assert.equal(db.statements.length, callsAfterFirst, "invocationNum > 0 skips common DB queries");
+
+      const post = await loadAntigravityHookDataFromStore(binding, input, "post-invocation", deps);
+      assert.equal(post.recovery, undefined);
+      assert.equal(post.auto_receive.status, "skipped");
+      assert.equal(db.statements.length, callsAfterFirst, "post-invocation skips common DB queries");
+
+      const invalid = await loadAntigravityHookDataFromStore(binding, input, "pre-invocation", {
+        ...deps,
+        env: { AGENT_MEMORY_MODE: "bogus" },
+      });
+      assert.ok(invalid.recovery?.text.includes("memory_status: unreachable"));
+      assert.ok(invalid.recovery?.text.includes("reason: invalid_input"));
+    } finally {
+      if (saved === undefined) delete process.env.AGENT_MEMORY_MODE;
+      else process.env.AGENT_MEMORY_MODE = saved;
+    }
+    assert.deepEqual(snapshotTree(ISOLATED_HOME), before, "no local store is opened or written");
   } finally {
-    if (saved === undefined) delete process.env.AGENT_MEMORY_MODE;
-    else process.env.AGENT_MEMORY_MODE = saved;
+    scratch.remove();
   }
-  assert.deepEqual(snapshotTree(ISOLATED_HOME), before, "no local store is opened or written");
 }]);
 
 cases.push(["the frame writers: a null status prints no status line, a missing context is null and a missing seat is an empty author", () => {

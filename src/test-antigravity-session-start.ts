@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,7 +111,14 @@ async function main(): Promise<void> {
         return loaded(true);
       },
     });
-    assert.deepEqual(first.output, { injectSteps: [{ ephemeralMessage: recovery().text }] });
+    assert.deepEqual(first.output, {
+      injectSteps: [{ systemMessage: { systemMessage: recovery().text } }],
+      terminationBehavior: "",
+    });
+    assert.deepEqual(Object.keys(first.output).sort(), ["injectSteps", "terminationBehavior"]);
+    assert.deepEqual(Object.keys(first.output.injectSteps[0] ?? {}), ["systemMessage"]);
+    assert.deepEqual(Object.keys(first.output.injectSteps[0]?.systemMessage ?? {}), ["systemMessage"]);
+    assert.equal("ephemeralMessage" in (first.output.injectSteps[0] ?? {}), false);
     assert.equal(first.evidence.identity.runtime, "antigravity-cli");
     assert.equal(first.evidence.hook.invocation_num, 0);
     assert.equal(first.evidence.output.injection_count, 1);
@@ -125,21 +133,21 @@ async function main(): Promise<void> {
     const later = await runAntigravityHook(input(workspace, transcript, 1), binding(workspace), "pre-invocation", {
       load: async () => loaded(false),
     });
-    assert.deepEqual(later.output, { injectSteps: [] });
+    assert.deepEqual(later.output, { injectSteps: [], terminationBehavior: "" });
     assert.equal(later.evidence.outcome, "full");
     assert.equal(later.evidence.output.injection_count, 0);
 
     const post = await runAntigravityHook(JSON.stringify({
       ...JSON.parse(input(workspace, transcript, 1)), modelOutput: "must-not-be-persisted", modelThinking: "private",
     }), binding(workspace), "post-invocation", { load: async () => loaded(false) });
-    assert.deepEqual(post.output, { injectSteps: [] });
+    assert.deepEqual(post.output, { injectSteps: [], terminationBehavior: "" });
     assert.equal(post.evidence.hook.event, "post-invocation");
     assert(validateEvidence(post.evidence), JSON.stringify(validateEvidence.errors));
     assert(!JSON.stringify(post.evidence).includes("must-not-be-persisted"));
     assert(!JSON.stringify(post.evidence).includes("private"));
 
     const malformed = await runAntigravityHook("not-json", binding(workspace), "pre-invocation");
-    assert.deepEqual(malformed.output, { injectSteps: [] });
+    assert.deepEqual(malformed.output, { injectSteps: [], terminationBehavior: "" });
     assert.equal(malformed.evidence.degraded_reason, "MALFORMED_HOOK_INPUT");
     assert(validateEvidence(malformed.evidence), JSON.stringify(validateEvidence.errors));
 
@@ -150,6 +158,44 @@ async function main(): Promise<void> {
     const addedDir = JSON.stringify({ ...JSON.parse(input(workspace, transcript)), workspacePaths: [workspace, outside] });
     const withAddedDir = await runAntigravityHook(addedDir, binding(workspace), "pre-invocation", { load: async () => loaded(true) });
     assert.equal(withAddedDir.evidence.outcome, "full");
+
+    const cliFailOpen = spawnSync(process.execPath, ["--import", "tsx", "src/antigravity-session-start.ts", "--hook-event", "invalid"], {
+      input: "{}",
+      encoding: "utf8",
+    });
+    assert.equal(cliFailOpen.status, 0, cliFailOpen.stderr);
+    assert.deepEqual(JSON.parse(cliFailOpen.stdout.trim()), { injectSteps: [], terminationBehavior: "" });
+
+    const commonHome = join(root, "common-home");
+    await mkdir(join(commonHome, ".agent-memory"), { recursive: true });
+    const savedEnv = {
+      home: process.env.HOME,
+      mode: process.env.AGENT_MEMORY_MODE,
+      url: process.env.AGENT_MEMORY_DATABASE_URL,
+    };
+    process.env.HOME = commonHome;
+    process.env.AGENT_MEMORY_MODE = "common";
+    delete process.env.AGENT_MEMORY_DATABASE_URL;
+    try {
+      const commonResult = await runAntigravityHook(input(workspace, transcript), binding(workspace), "pre-invocation");
+      assert.equal(commonResult.exit_code, 0);
+      assert.equal(commonResult.output.terminationBehavior, "");
+      assert.equal(commonResult.output.injectSteps.length, 1);
+      const text = commonResult.output.injectSteps[0]?.systemMessage.systemMessage ?? "";
+      assert.ok(text.includes("memory_status: unreachable"), text);
+      assert.ok(text.includes("placement_unset"), text);
+      assert.ok(!text.includes("not_yet_available"), text);
+      assert.equal(commonResult.evidence.auto_receive.status, "skipped");
+      assert.equal(commonResult.evidence.recovery_quality_log_ref, null);
+      assert.equal(commonResult.evidence.output.injection_count, 1);
+    } finally {
+      if (savedEnv.home === undefined) delete process.env.HOME;
+      else process.env.HOME = savedEnv.home;
+      if (savedEnv.mode === undefined) delete process.env.AGENT_MEMORY_MODE;
+      else process.env.AGENT_MEMORY_MODE = savedEnv.mode;
+      if (savedEnv.url === undefined) delete process.env.AGENT_MEMORY_DATABASE_URL;
+      else process.env.AGENT_MEMORY_DATABASE_URL = savedEnv.url;
+    }
 
     console.log("Antigravity Pre/PostInvocation adapter tests passed");
   } finally {
